@@ -7,8 +7,10 @@
 window.A11Y = (() => {
   const SKIP = '#wpadminbar, .elementor-editor-active, script, style, noscript, template';
   const css = e => getComputedStyle(e);
+  // תוכן של details סגור לא נקרא, חוץ מה-summary שלו
+  const inClosed = e => { for (let d = e.parentElement?.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])')) if (!d.querySelector(':scope > summary')?.contains(e)) return true; return false; };
   const hiddenAT = e => {
-    if (e.closest(SKIP) || e.closest('[aria-hidden="true"], [inert]')) return true;
+    if (e.closest(SKIP) || e.closest('[aria-hidden="true"], [inert]') || inClosed(e)) return true;
     for (let n = e; n && n.nodeType === 1; n = n.parentElement || (n.getRootNode().host || null)) {
       if (css(n).display === 'none') return true;
     }
@@ -77,7 +79,7 @@ window.A11Y = (() => {
     const visit = n => {
       if (n.nodeType === 3) { const t = clean(n.textContent); if (t) { const l = out.length - 1; if (out[l]?.startsWith('· ')) out[l] += ' ' + t; else out.push('· ' + t); } return; }
       if (n.nodeType !== 1 || n.matches(SKIP) || n.getAttribute('aria-hidden') === 'true' || n.hasAttribute('inert')) return;
-      const s = css(n); if (s.display === 'none') return;
+      const s = css(n); if (s.display === 'none' || inClosed(n)) return;
       const r = role(n), inv = s.visibility === 'hidden';
       if (!inv && LEAF.has(r)) {
         const nm = name(n);
@@ -87,7 +89,7 @@ window.A11Y = (() => {
           const a = n.querySelector('a[href],button');
           out.push(`כותרת רמה ${lv}${a ? ', קישור' : ''}: ${nm || '*** ריקה ***'}`); return;
         }
-        const st = states(n);
+        const st = [states(n), n.tagName === 'SUMMARY' ? (n.parentElement.open ? 'מורחב' : 'מכווץ') : ''].filter(Boolean).join(', ');
         out.push(`${HE[r] || r}: ${nm || '*** ללא שם ***'}${st ? ' (' + st + ')' : ''}`); return;
       }
       if (!inv && ['navigation', 'main', 'banner', 'contentinfo', 'table', 'dialog', 'search', 'form'].includes(r)) out.push(`[${HE[r]}${n.getAttribute('aria-label') || n.getAttribute('aria-labelledby') ? ': ' + name(n) : ''}]`);
@@ -157,6 +159,8 @@ window.A11Y = (() => {
     add('1.4.1', 'קישור בטקסט שמזוהה רק בצבע', all('p a[href],li a[href]').filter(e => { const p = e.parentElement, s = css(e), q = css(p); const alone = clean(p.textContent) === clean(e.textContent); if (alone || e.closest('nav,.menu,footer')) return false; if (s.textDecorationLine.includes('underline') || +s.fontWeight - +q.fontWeight >= 200 || parseFloat(s.borderBottomWidth) > 0 || s.backgroundColor !== 'rgba(0, 0, 0, 0)') return false; return ratio(rgba(s.color), rgba(q.color)) < 3; }));
     add('1.4.2 / 2.2.2', 'מדיה שמתנגנת מעצמה', raw('video[autoplay],audio[autoplay]').filter(e => !e.closest(SKIP)));
     add('2.2.2 (לבדיקה)', 'קרוסלה / טקסט מתחלף אוטומטי', raw('[data-settings],[data-swiper-autoplay],marquee').filter(e => e.tagName === 'MARQUEE' || e.hasAttribute('data-swiper-autoplay') || /"autoplay":\s*"?(yes|true)|"loop":\s*"?(yes|true)/.test(e.getAttribute('data-settings') || '')));
+    add('2.2.2', 'תנועה אינסופית ב-CSS (סרט נע, סיבוב): נדרש כפתור עצירה, hover לא מספיק', [...document.body.querySelectorAll('*')].filter(e => { const c = css(e); return c.animationName !== 'none' && c.animationIterationCount.includes('infinite') && parseFloat(c.animationDuration) > 0 && e.getClientRects().length && !e.closest(SKIP); }));
+    const dl = {}; all('a[href]').forEach(e => { const k = name(e) + '|' + e.href; (dl[k] ??= []).push(e); }); add('2.4.3 (לבדיקה)', 'סרט משוכפל: אותם קישורים נקראים פעמיים. להוסיף aria-hidden ו-inert לעותק', Object.values(dl).filter(v => v.length > 1 && v[0].parentElement !== v[1].parentElement && v.some(x => { for (let n = x; n; n = n.parentElement) if (css(n).animationIterationCount.includes('infinite') && css(n).animationName !== 'none') return true; return false; })).map(v => v[1]));
     add('1.2.2', 'וידאו באתר בלי כתוביות (track)', all('video').filter(v => !v.muted && !v.querySelector('track[kind=captions],track[kind=subtitles]')));
     const a = raw('a[href]').filter(x => /נגישות/.test(name(x))).map(x => x.getAttribute('href')); if (!a.some(h => h && !/^#?$|^javascript/i.test(h))) f.push({ sc: 'תקנה 35ה', issue: 'אין קישור תקין להצהרת נגישות', count: 1 });
     return { url: location.pathname, title: document.title, lang: de.lang, dir: de.dir || css(document.body).direction, findings: f, contrast: contrast(),
